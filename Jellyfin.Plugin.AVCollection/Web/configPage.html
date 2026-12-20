@@ -833,8 +833,12 @@
              * 供应商是内置的 Open Code / Command Code 时隐藏「接口地址」输入框：
              * 那些地址写死在代码里，显示出来只会诱导用户去改，改坏了报错还很难查。
              */
-            function syncAiProviderRows() {
-                var provider = normalizeAiProvider(byId('AiProvider').value);
+            function syncAiProviderRows(event) {
+                // 优先读事件源当前值：某些 emby-select 实现会在派发 change 之后
+                // 才把新值同步回元素，直接读 byId('AiProvider').value 会拿到旧供应商，
+                // 表现就是「下拉框显示变了，但下面的备注 / 模型没刷新」。
+                var source = event && event.target ? event.target : byId('AiProvider');
+                var provider = normalizeAiProvider(source.value);
                 if (provider !== renderedAiProvider) {
                     // 先把用户刚敲进表单的值存回原供应商，再切到目标供应商的存档。
                     stashAiProviderFields(renderedAiProvider);
@@ -1391,6 +1395,14 @@
                     });
             });
 
+            // 供应商下拉框的监听必须最先绑定：后面的初始化如果因为其中一个按钮缺失
+            // 或环境不支持 NodeList.forEach 抛错，也不该连累 AI 供应商切换后的实时刷新。
+            // 与 Thunder Subtitle 的初始化顺序保持一致。
+            document.querySelector('#AiProvider').addEventListener('change', syncAiProviderRows);
+
+            // 某些浏览器 / 自定义元素组合只在 input 阶段派发事件；两个都挂，sync 本身幂等。
+            document.querySelector('#AiProvider').addEventListener('input', syncAiProviderRows);
+
             document.querySelector('#AVCollectionForm').addEventListener('submit', save);
 
             document.querySelector('#ReloadLibraries').addEventListener('click', function () {
@@ -1401,16 +1413,17 @@
 
             // 三个「立即同步」按钮（合集命名 / 艺名合并 / 预览与同步）共用同一个处理函数，
             // 各自通过 data-status 指定结果写到哪个状态框。
-            document.querySelectorAll('.av-run-now').forEach(function (button) {
-                button.addEventListener('click', function () {
-                    runNow(button.dataset.status);
-                });
-            });
+            // 刻意用下标循环而不是 NodeList.forEach：老版本 Jellyfin WebView 里
+            // NodeList 可能没有 forEach，会在这里抛错并中断后续事件绑定。
+            var runNowButtons = document.querySelectorAll('.av-run-now');
+            for (var i = 0; i < runNowButtons.length; i++) {
+                (function (button) {
+                    button.addEventListener('click', function () {
+                        runNow(button.dataset.status);
+                    });
+                })(runNowButtons[i]);
+            }
 
-            document.querySelector('#AiProvider').addEventListener('change', syncAiProviderRows);
-
-            // 某些浏览器 / 自定义元素组合只在 input 阶段派发事件；两个都挂，sync 本身幂等。
-            document.querySelector('#AiProvider').addEventListener('input', syncAiProviderRows);
             document.querySelector('#TestAiButton').addEventListener('click', testAi);
             document.querySelector('#TranslateButton').addEventListener('click', translateNames);
             document.querySelector('#ActorSearch').addEventListener('input', renderActors);
